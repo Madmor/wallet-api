@@ -1,0 +1,49 @@
+# Project code style: double quotes, bracket arrays, trailing commas, 100-character lines.
+require:
+  - rubocop-rails
+  - rubocop-rspec
+
+AllCops:
+  TargetRubyVersion: 2.6
+  TargetRailsVersion: 6.1
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - bin/**/*
+    - db/schema.rb
+    - vendor/**/*
+    - tmp/**/*
+    - log/**/*
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+Style/StringLiteralsInInterpolation:
+  EnforcedStyle: double_quotes
+Style/SymbolArray:
+  EnforcedStyle: brackets
+Style/WordArray:
+  EnforcedStyle: brackets
+Style/TrailingCommaInArguments:
+  EnforcedStyleForMultiline: comma
+Style/TrailingCommaInArrayLiteral:
+  EnforcedStyleForMultiline: comma
+Style/TrailingCommaInHashLiteral:
+  EnforcedStyleForMultiline: comma
+Layout/LineLength:
+  Max: 100
+Style/Documentation:
+  Enabled: false
+Style/AccessModifierDeclarations:
+  EnforcedStyle: inline
+# Specs describe one behaviour end to end; several expectations per example are intended.
+RSpec/MultipleExpectations:
+  Enabled: false
+RSpec/ExampleLength:
+  Max: 25
+RSpec/DescribeClass:
+  Exclude:
+    - spec/requests/**/*
+# A migration's change method lists its columns; it cannot be split meaningfully.
+Metrics/MethodLength:
+  Exclude:
+    - db/migrate/**/*
