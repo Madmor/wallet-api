@@ -16,6 +16,11 @@ bundle exec rubocop
 RAPIDAPI_KEY=... bin/rails server
 ```
 
+To try every endpoint, import `wallet-api.postman_collection.json` into Postman and run it
+against the seeded server, folder by folder or with the Collection Runner. The sign-in
+requests store the tokens and wallet ids for the rest, and each request checks its expected
+status.
+
 ## Architecture
 
 The code is split into these layers:
