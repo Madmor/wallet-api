@@ -47,3 +47,8 @@ RSpec/DescribeClass:
 Metrics/MethodLength:
   Exclude:
     - db/migrate/**/*
+# lib/latest_stock_price is a standalone gem with no Rails dependency, so the
+# Rails cops' advice (delegate, present?, ...) would break it outside Rails.
+Rails:
+  Exclude:
+    - lib/latest_stock_price/**/*

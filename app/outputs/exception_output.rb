@@ -13,8 +13,14 @@ class ExceptionOutput < ErrorOutput
     "ActionDispatch::Http::Parameters::ParseError" => 400,
     "AppService::Invalid" => 422,
     "ActiveRecord::RecordInvalid" => 422,
+    "AppService::TooManyRequests" => 429,
+    "ActiveRecord::Deadlocked" => 409,
+    "ActiveRecord::LockWaitTimeout" => 409,
     "AppService::UpstreamUnavailable" => 502,
   }.freeze
+
+  # Lock errors carry the SQL that failed, so they get a fixed message instead.
+  CONFLICT_MESSAGE = "The wallet is busy with another request, please retry"
 
   def initialize(exception, options = {})
     super(exception, options.merge(status: status_for(exception)))
@@ -22,6 +28,7 @@ class ExceptionOutput < ErrorOutput
 
   def error_message
     return @object.record.errors.full_messages.first if record_invalid?
+    return CONFLICT_MESSAGE if status == 409
     return @object.message if status < 500
 
     status == 502 ? @object.message : "Internal server error"

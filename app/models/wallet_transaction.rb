@@ -18,6 +18,7 @@ class WalletTransaction < ApplicationRecord
   validates :amount, presence: true,
                      numericality: { greater_than: 0, less_than_or_equal_to: MAX_AMOUNT }
   validate :amount_has_at_most_two_decimals
+  validates :idempotency_key, length: { maximum: 255 }, allow_nil: true
 
   scope :involving, lambda { |wallet_id|
     where(source_wallet_id: wallet_id).or(where(target_wallet_id: wallet_id))

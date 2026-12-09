@@ -53,6 +53,16 @@ RSpec.describe "Stock prices" do
     expect(response.parsed_body["error"]["message"]).to eq("Stock price service is unavailable")
   end
 
+  it "returns 422 for a symbol that is only whitespace, without calling upstream" do
+    allow(client).to receive(:price)
+
+    get "/stock_prices/price", params: { symbol: "   " }, headers: headers
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.parsed_body["error"]["message"]).to eq("Symbol can't be blank")
+    expect(client).not_to have_received(:price)
+  end
+
   it "requires sign in" do
     get "/stock_prices/price_all"
 

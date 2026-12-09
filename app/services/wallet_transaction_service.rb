@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
 # Every money movement is one ledger row written inside a DB transaction.
-# Anything that takes money OUT of a wallet first locks that wallet's row
-# (SELECT ... FOR UPDATE), so concurrent debits serialize and the balance
-# check cannot be raced into an overdraft. Credits only add, so they need no
-# lock. Only one wallet is ever locked per movement, so there is no deadlock.
+# Anything that takes money OUT of a wallet first locks that wallet's row, so
+# concurrent debits on it serialize and the balance check cannot be raced into an
+# overdraft. Credits only add, so they need no lock.
+#
+# The lock is FOR NO KEY UPDATE, not FOR UPDATE: inserting a row takes FOR KEY SHARE
+# on both referenced wallets for the foreign-key check, which FOR UPDATE blocks, so
+# opposite transfers A->B and B->A would deadlock. Change the lock -> re-run the
+# "without deadlocking" spec.
 class WalletTransactionService < AppService
   def initialize(user)
     super()
@@ -18,22 +22,20 @@ class WalletTransactionService < AppService
     [wallet, records, pagination]
   end
 
+  # @return [Transactions::Credit] new, or the earlier one for a repeated idempotency key
+  #   (tell them apart with #previously_new_record?)
   def deposit(wallet_id, params)
     wallet = @wallets.find!(wallet_id)
     authorize! @wallets.permission(wallet).deposit?
 
-    transaction do
-      Transactions::Credit.create!(target_wallet: wallet, **movement(params))
-    end
+    write Transactions::Credit, target_wallet: wallet, **movement(params)
   end
 
   def withdraw(wallet_id, params)
     wallet = @wallets.find!(wallet_id)
     authorize! @wallets.permission(wallet).withdraw?
 
-    debit(wallet, params[:amount]) do
-      Transactions::Debit.create!(source_wallet: wallet, **movement(params))
-    end
+    write Transactions::Debit, source_wallet: wallet, **movement(params)
   end
 
   def transfer(wallet_id, params)
@@ -41,15 +43,16 @@ class WalletTransactionService < AppService
     authorize! @wallets.permission(source).transfer_from?
     target = transfer_target!(source, params[:target_wallet_id])
 
-    debit(source, params[:amount]) do
-      Transactions::Transfer.create!(
-        source_wallet: source, target_wallet: target, **movement(params),
-      )
-    end
+    write Transactions::Transfer, source_wallet: source, target_wallet: target, **movement(params)
   end
 
   private def movement(params)
-    { amount: params[:amount], description: params[:description], performed_by: @user }
+    {
+      amount: params[:amount],
+      description: params[:description],
+      idempotency_key: params[:idempotency_key],
+      performed_by: @user,
+    }
   end
 
   private def transfer_target!(source, target_wallet_id)
@@ -58,13 +61,23 @@ class WalletTransactionService < AppService
     target
   end
 
-  private def debit(wallet, amount)
+  # A replay is checked before the balance, so repeating a withdrawal that emptied
+  # the wallet returns that withdrawal rather than "Insufficient funds".
+  private def write(type, attributes)
     transaction do
-      wallet.lock!
-      assert! amount.present? && wallet.balance >= amount,
-              on_error: "Insufficient funds",
-              error_class: InsufficientFunds
-      yield
+      replay = IdempotentReplay.new(type, attributes).find
+      next replay if replay
+
+      source = attributes[:source_wallet]
+      ensure_funds!(source, attributes[:amount]) if source
+      type.create!(attributes)
     end
+  end
+
+  private def ensure_funds!(wallet, amount)
+    wallet.lock!("FOR NO KEY UPDATE")
+    assert! amount.present? && wallet.balance >= amount,
+            on_error: "Insufficient funds",
+            error_class: InsufficientFunds
   end
 end

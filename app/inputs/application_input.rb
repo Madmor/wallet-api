@@ -73,13 +73,17 @@ class ApplicationInput
   end
 
   private def validate_field(name, spec)
-    return validate_missing(name, spec) if blank_value?(@raw[name])
-
     value = coerce(spec[:type], @raw[name])
+    return validate_missing(name, spec) if missing?(@raw[name], value)
     return errors.add(name, "must be a valid #{spec[:type].to_s.tr("_", " ")}") if value.nil?
 
     validate_options(name, value, spec[:options])
     @coerced[name] = value
+  end
+
+  # "   " is present as sent but strips to "", which callers must not receive.
+  private def missing?(raw, value)
+    blank_value?(raw) || (!value.nil? && blank_value?(value))
   end
 
   private def blank_value?(value)

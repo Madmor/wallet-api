@@ -10,6 +10,7 @@ sign-in or HTTP.
 ```sh
 bundle install
 bin/rails db:create db:migrate db:seed   # seeds alice/bob/admin@example.com, password "password123"
+                                         # deposits need admin@example.com's token
 bundle exec rspec
 bundle exec rubocop
 RAPIDAPI_KEY=... bin/rails server
@@ -53,11 +54,15 @@ read-only once persisted: a correction is a new transaction, never an edit.
 query (`WalletTransaction.balance_of`).
 
 **ACID.** Every movement is written inside a DB transaction. A debit or transfer first takes
-`SELECT … FOR UPDATE` on the source wallet row, then checks the summed balance, then
+`SELECT … FOR NO KEY UPDATE` on the source wallet row, then checks the summed balance, then
 inserts. Concurrent debits on the same wallet therefore queue, and the balance check cannot
-be raced into an overdraft. Credits only add money, so they take no lock. Each movement
-locks at most one row, so it cannot deadlock. A spec runs parallel withdrawals in threads;
-it fails with the lock removed and passes with it.
+be raced into an overdraft. Credits only add money, so they take no lock.
+
+The lock is `FOR NO KEY UPDATE` rather than `FOR UPDATE` because the insert's foreign-key
+check takes `FOR KEY SHARE` on both wallets. `FOR UPDATE` blocks that, so opposite transfers
+A→B and B→A would deadlock. Should a lock still fail (deadlock or lock timeout), the API
+answers 409 and the client can retry. Threaded specs cover both cases: parallel withdrawals
+(red without the lock) and opposite transfers (red with `FOR UPDATE`).
 
 **Money.** Amounts are `numeric(20,2)`, read as `BigDecimal` and rendered as strings
 (`"64.50"`). Sub-cent input is rejected. Rails would otherwise round it silently on
@@ -69,9 +74,34 @@ its SHA-256 digest is stored, and it expires after 12 hours. `DELETE /sessions` 
 An unknown email still runs the full PBKDF2 check, so response time does not reveal which
 emails exist.
 
-**Permissions.** A user controls their own wallet and their teams' wallets. Admins control
-every wallet, and only admins control Stock wallets. Any existing wallet can receive a
-transfer.
+**Permissions.** A user controls their own wallet and their teams' wallets: they can view it,
+withdraw from it, and transfer out of it. Every team member has the same rights. Admins
+control every wallet, and only admins control Stock wallets. Any existing wallet can receive
+a transfer.
+
+Only an admin can deposit (make a Credit), into any wallet. A Credit is money entering the
+system from outside, so someone accountable has to record it. If owners could credit their
+own wallets, anyone could mint a balance and transfer it on.
+
+**Idempotency.** Deposits, withdrawals and transfers accept an optional `Idempotency-Key`
+header. A key is unique per signed-in user and never expires. Sending the same request again
+with the same key returns the first transaction with 200 instead of writing a second one. The
+same key with a different request returns 422. An advisory lock serialises requests that
+share a key, and a unique index backs it up.
+
+**Sign-in throttle.** Five failed sign-ins for one email, or twenty from one IP, within 15
+minutes return 429 until the oldest failure ages out. A successful sign-in clears the email's
+count, not the IP's. Unknown emails are counted the same way, so the response never reveals
+which emails exist. Counts are stored in the database, because `Rails.cache` is a null store
+outside production.
+
+**Scope.**
+- A transfer target is given by wallet id. The id is shared outside the system; there is no
+  wallet directory, so wallets cannot be enumerated.
+- A Stock wallet is the cash pool for that stock: buying is a transfer into it, and selling
+  is an admin transferring out of it. Share holdings are not modelled, and stock prices are
+  informational only.
+- A transfer is one ledger row with both wallets, not a debit/credit pair.
 
 ## Endpoints
 
@@ -85,19 +115,24 @@ All endpoints except `POST /sessions` require `Authorization: Bearer <token>`.
 | GET | `/wallets` | |
 | GET | `/wallets/:id` | |
 | GET | `/wallets/:id/transactions` | `type` (credit/debit/transfer), `direction` (incoming/outgoing), `limit`, `offset` |
-| POST | `/wallets/:id/deposits` | `amount`, `description` |
+| POST | `/wallets/:id/deposits` | `amount`, `description` (admin only) |
 | POST | `/wallets/:id/withdrawals` | `amount`, `description` |
 | POST | `/wallets/:id/transfers` | `amount`, `target_wallet_id`, `description` |
+
+The three POST endpoints accept an optional `Idempotency-Key` header. A new transaction
+returns 201, and a replayed one returns 200.
 | GET | `/stock_prices/price` | `symbol` |
 | GET | `/stock_prices/prices` | `symbols` (comma-separated) |
 | GET | `/stock_prices/price_all` | |
 
-Errors look like `{"error": {"code": 422, "message": "Insufficient funds"}}`.
+Errors look like `{"error": {"code": 422, "message": "Insufficient funds"}}`. 409 means a
+concurrent request held the wallet, so retry. 429 means sign-in is throttled.
 
 ## LatestStockPrice
 
 `LatestStockPrice.price(symbol)`, `.prices(symbols)` and `.price_all` use `Net::HTTP` with
-timeouts and raise typed errors. The API key comes from `RAPIDAPI_KEY`. The RapidAPI listing
+timeouts and raise typed errors. The gem has no Rails dependency, and a spec loads it in a
+plain `ruby` process to keep it that way. The API key comes from `RAPIDAPI_KEY`. The RapidAPI listing
 has renamed its endpoints over time, so the paths are configurable. The defaults are
 `/equities-enhanced?Symbols=` for price and prices, and `/equities` for price_all. See
 `lib/latest_stock_price/README.md`.

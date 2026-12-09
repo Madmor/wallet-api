@@ -24,6 +24,9 @@ class AppService
   class InsufficientFunds < Invalid
   end
 
+  class TooManyRequests < Error
+  end
+
   class UpstreamUnavailable < Error
   end
 

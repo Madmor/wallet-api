@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_08_000005) do
+ActiveRecord::Schema.define(version: 2026_12_09_000002) do
 
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
@@ -27,6 +27,12 @@ ActiveRecord::Schema.define(version: 2026_12_08_000005) do
     t.datetime "updated_at", precision: 6, null: false
     t.index ["token_digest"], name: "index_sessions_on_token_digest", unique: true
     t.index ["user_id"], name: "index_sessions_on_user_id"
+  end
+
+  create_table "sign_in_failures", force: :cascade do |t|
+    t.string "throttle_key", null: false
+    t.datetime "created_at", null: false
+    t.index ["throttle_key", "created_at"], name: "index_sign_in_failures_on_throttle_key_and_created_at"
   end
 
   create_table "stocks", force: :cascade do |t|
@@ -71,6 +77,8 @@ ActiveRecord::Schema.define(version: 2026_12_08_000005) do
     t.string "description"
     t.bigint "performed_by_id"
     t.datetime "created_at", null: false
+    t.string "idempotency_key"
+    t.index ["performed_by_id", "idempotency_key"], name: "index_wallet_transactions_on_performer_and_idempotency_key", unique: true, where: "(idempotency_key IS NOT NULL)"
     t.index ["performed_by_id"], name: "index_wallet_transactions_on_performed_by_id"
     t.index ["source_wallet_id"], name: "index_wallet_transactions_on_source_wallet_id"
     t.index ["target_wallet_id"], name: "index_wallet_transactions_on_target_wallet_id"

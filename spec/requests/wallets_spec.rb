@@ -6,9 +6,10 @@ RSpec.describe "Wallets" do
   let(:user) { create_user(name: "Alice") }
   let(:bob) { create_user(name: "Bob") }
   let(:headers) { auth_headers(user) }
+  let(:admin_headers) { auth_headers(create_user(name: "Root", admin: true)) }
 
-  def post_json(path, params)
-    post path, params: params, headers: headers, as: :json
+  def post_json(path, params, as: headers)
+    post path, params: params, headers: as, as: :json
   end
 
   def error_message
@@ -45,7 +46,7 @@ RSpec.describe "Wallets" do
     let(:wallet_path) { "/wallets/#{user.wallet.id}" }
 
     it "deposits, withdraws, transfers and reports the summed balance" do
-      post_json "#{wallet_path}/deposits", amount: "100.00"
+      post_json "#{wallet_path}/deposits", { amount: "100.00" }, as: admin_headers
       expect(response).to have_http_status(:created)
       expect(response.parsed_body["data"])
         .to include("type" => "credit", "amount" => "100.00", "source_wallet_id" => nil)
@@ -63,6 +64,44 @@ RSpec.describe "Wallets" do
       expect(bob.wallet.balance).to eq(BigDecimal("10"))
     end
 
+    it "returns 403 when a non-admin deposits, even into their own wallet" do
+      post_json "#{wallet_path}/deposits", amount: "100.00"
+
+      expect(response).to have_http_status(:forbidden)
+      expect(user.wallet.balance).to eq(BigDecimal("0"))
+    end
+
+    it "returns 403 for a withdrawal from someone else's wallet" do
+      fund(bob.wallet, 10)
+
+      post_json "/wallets/#{bob.wallet.id}/withdrawals", amount: "1"
+
+      expect(response).to have_http_status(:forbidden)
+      expect(bob.wallet.balance).to eq(BigDecimal("10"))
+    end
+
+    it "replays a request repeated with the same Idempotency-Key" do
+      fund(user.wallet, 50)
+      retry_headers = headers.merge("Idempotency-Key" => "withdraw-1")
+
+      2.times { post_json "#{wallet_path}/withdrawals", { amount: "50" }, as: retry_headers }
+      replayed_status = response.status
+      post_json "#{wallet_path}/withdrawals", { amount: "49" }, as: retry_headers
+
+      expect(replayed_status).to eq(200)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(error_message).to eq("Idempotency-Key was already used for a different request")
+      expect(user.wallet.balance).to eq(BigDecimal("0"))
+    end
+
+    it "ignores an idempotency_key sent in the body" do
+      fund(user.wallet, 2)
+
+      2.times { post_json "#{wallet_path}/withdrawals", amount: "1", idempotency_key: "body" }
+
+      expect(Transactions::Debit.pluck(:idempotency_key)).to eq([nil, nil])
+    end
+
     it "returns 422 on insufficient funds" do
       post_json "#{wallet_path}/withdrawals", amount: "1"
 
@@ -78,13 +117,13 @@ RSpec.describe "Wallets" do
     end
 
     it "returns 422 for a negative amount" do
-      post_json "#{wallet_path}/deposits", amount: "-1"
+      post_json "#{wallet_path}/deposits", { amount: "-1" }, as: admin_headers
 
       expect(error_message).to eq("Amount must be greater than 0")
     end
 
     it "returns 422 for sub-cent precision instead of rounding it" do
-      post_json "#{wallet_path}/deposits", amount: "1.005"
+      post_json "#{wallet_path}/deposits", { amount: "1.005" }, as: admin_headers
 
       expect(error_message).to eq("Amount must have at most 2 decimal places")
       expect(user.wallet.balance).to eq(BigDecimal("0"))

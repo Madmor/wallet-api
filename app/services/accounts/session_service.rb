@@ -7,9 +7,14 @@ module Accounts
     DUMMY_DIGEST = PasswordDigest.create(SecureRandom.hex(16))
 
     def sign_in(params, ip_address: nil, user_agent: nil)
+      throttle = LoginThrottle.new(email: params[:email], ip_address: ip_address)
+      throttle.check!
+
       user = User.lookup_by_email(params[:email])
       authenticated = authenticate_password(user, params[:password])
+      throttle.record_failure! unless authenticated
       authenticate!(authenticated)
+      throttle.reset!
 
       Session.start!(user, ip_address: ip_address, user_agent: user_agent)
     end

@@ -27,10 +27,16 @@ module LatestStockPrice
       Client.new(configuration)
     end
 
-    delegate :price, to: :client
+    def price(symbol)
+      client.price(symbol)
+    end
 
-    delegate :prices, to: :client
+    def prices(symbols)
+      client.prices(symbols)
+    end
 
-    delegate :price_all, to: :client
+    def price_all
+      client.price_all
+    end
   end
 end

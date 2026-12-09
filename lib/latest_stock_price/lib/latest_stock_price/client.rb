@@ -12,7 +12,7 @@ module LatestStockPrice
       symbol = symbol.to_s.strip
       raise ArgumentError, "symbol is required" if symbol.empty?
 
-      Array(get(@configuration.price_path, @configuration.symbols_param => symbol)).first
+      get(@configuration.price_path, @configuration.symbols_param => symbol).first
     end
 
     # @param symbols [Array<String>, String] tickers, as an array or comma-separated
@@ -21,12 +21,12 @@ module LatestStockPrice
       symbols = normalize_symbols(symbols)
       raise ArgumentError, "at least one symbol is required" if symbols.empty?
 
-      Array(get(@configuration.prices_path, @configuration.symbols_param => symbols.join(",")))
+      get(@configuration.prices_path, @configuration.symbols_param => symbols.join(","))
     end
 
     # @return [Array<Hash>]
     def price_all
-      Array(get(@configuration.price_all_path))
+      get(@configuration.price_all_path)
     end
 
     private def normalize_symbols(symbols)
@@ -59,7 +59,8 @@ module LatestStockPrice
         open_timeout: @configuration.open_timeout,
         read_timeout: @configuration.read_timeout,
       ) { |http| http.request(request) }
-    rescue Timeout::Error, SocketError, SystemCallError, OpenSSL::SSL::SSLError => e
+    rescue Timeout::Error, IOError, SocketError, SystemCallError, OpenSSL::SSL::SSLError,
+           Net::HTTPBadResponse, Net::ProtocolError => e
       raise ConnectionError, "Latest Stock Price API unreachable: #{e.message}"
     end
 
@@ -75,10 +76,15 @@ module LatestStockPrice
       end
     end
 
+    # Every endpoint answers with a list of quotes. An object is an error envelope
+    # (quota, bad key) that slipped through with a 2xx status.
     private def parse(body)
       return [] if body.strip.empty?
 
-      JSON.parse(body)
+      result = JSON.parse(body)
+      raise ParseError, "unexpected response shape: expected a list" unless result.is_a?(Array)
+
+      result
     rescue JSON::ParserError => e
       raise ParseError, "invalid JSON from Latest Stock Price API: #{e.message}"
     end

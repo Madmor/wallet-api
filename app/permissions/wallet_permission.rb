@@ -4,7 +4,8 @@
 #   - admins: every wallet
 #   - a user: their own wallet and their teams' wallets
 #   - stock wallets: admins only
-# Any existing wallet may RECEIVE a transfer; only the source is checked.
+# A Credit brings money in from outside the system, so only an admin may make one,
+# on any wallet. Any existing wallet may RECEIVE a transfer; only the source is checked.
 class WalletPermission
   def initialize(user, wallet)
     @user = user
@@ -16,7 +17,7 @@ class WalletPermission
   end
 
   def deposit?
-    control?
+    @wallet.present? && @user&.admin? == true
   end
 
   def withdraw?

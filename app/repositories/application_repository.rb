@@ -5,6 +5,8 @@
 class ApplicationRepository
   DEFAULT_LIMIT = 20
   MAX_LIMIT = 100
+  # Well inside PostgreSQL's bigint OFFSET; deeper pages are empty anyway.
+  MAX_OFFSET = 1_000_000
 
   def initialize(scope = default_scope)
     @scope = scope
@@ -28,7 +30,7 @@ class ApplicationRepository
   # @return [Array(Array<ActiveRecord::Base>, Hash)] the page and its pagination metadata
   def paginate
     limit = (@options[:limit] || DEFAULT_LIMIT).to_i.clamp(1, MAX_LIMIT)
-    offset = [@options[:offset].to_i, 0].max
+    offset = @options[:offset].to_i.clamp(0, MAX_OFFSET)
     records = ordered.limit(limit + 1).offset(offset).to_a
     has_next = records.size > limit
 

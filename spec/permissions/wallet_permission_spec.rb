@@ -22,6 +22,16 @@ RSpec.describe WalletPermission do
     ).to eq([true, true, false, false, false])
   end
 
+  it "lets only an admin credit a wallet, including their own" do
+    team = create_team(members: [user])
+    wallets = [user.wallet, team.wallet, stock.wallet, admin.wallet]
+
+    expect(wallets.map { |wallet| described_class.new(user, wallet).deposit? })
+      .to eq([false, false, false, false])
+    expect(wallets.map { |wallet| described_class.new(admin, wallet).deposit? })
+      .to eq([true, true, true, true])
+  end
+
   it "lets an admin control every wallet" do
     expect([user.wallet, stock.wallet].map { |wallet| allowed?(admin, wallet) }).to eq([true, true])
   end

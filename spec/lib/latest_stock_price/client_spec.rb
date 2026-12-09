@@ -62,10 +62,38 @@ RSpec.describe LatestStockPrice::Client do
     expect { client.price_all }.to raise_error(LatestStockPrice::ParseError)
   end
 
+  it "raises ParseError when the body is a JSON object instead of a list" do
+    stub_response(code: 200, body: '{"message":"You have exceeded the rate limit"}')
+
+    expect { client.price("AAPL") }
+      .to raise_error(LatestStockPrice::ParseError, "unexpected response shape: expected a list")
+    expect { client.price_all }.to raise_error(LatestStockPrice::ParseError)
+  end
+
   it "wraps network failures" do
     allow(Net::HTTP).to receive(:start).and_raise(SocketError, "no dns")
 
     expect { client.price_all }.to raise_error(LatestStockPrice::ConnectionError, /no dns/)
+  end
+
+  it "wraps dropped connections and malformed HTTP as network failures" do
+    [EOFError, IOError, Net::HTTPBadResponse, Net::ReadTimeout, Net::ProtocolError].each do |error|
+      allow(Net::HTTP).to receive(:start).and_raise(error)
+
+      expect { client.price_all }.to raise_error(LatestStockPrice::ConnectionError)
+    end
+  end
+
+  it "connects with the configured timeouts" do
+    configuration.open_timeout = 2
+    configuration.read_timeout = 3
+    stub_response(code: 200, body: "[]")
+
+    client.price_all
+
+    expect(Net::HTTP).to have_received(:start)
+      .with("latest-stock-price.p.rapidapi.com", 443, use_ssl: true, open_timeout: 2,
+                                                      read_timeout: 3)
   end
 
   it "refuses to call out without an api key" do

@@ -26,6 +26,18 @@ RSpec.describe "Sessions" do
                                                       "message" => "Invalid email or password" })
     end
 
+    it "returns 429 once an email has failed too often" do
+      5.times do
+        post "/sessions", params: { email: "alice@example.com", password: "wrong-pass" }, as: :json
+      end
+
+      post "/sessions", params: { email: "alice@example.com", password: "s3cret-pass" }, as: :json
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.parsed_body["error"]["message"])
+        .to eq("Too many sign-in attempts, try again later")
+    end
+
     it "returns 422 when a field is missing" do
       post "/sessions", params: { email: "alice@example.com" }, as: :json
 
