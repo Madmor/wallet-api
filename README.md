@@ -103,6 +103,25 @@ outside production.
   informational only.
 - A transfer is one ledger row with both wallets, not a debit/credit pair.
 
+**Deposits in production.** Here an admin records a Credit by hand, which stands in for "a
+trusted party confirms the money arrived". A real deposit would go through a holding step
+first:
+
+1. The user asks to top up. The app records a `TopUp` as `pending` and gets a virtual
+   account or QR code from a payment gateway.
+2. The user pays the gateway, not the app.
+3. The gateway calls a webhook. The app verifies its signature, checks the amount against the
+   `TopUp`, and uses the gateway's transaction id as the idempotency key, because gateways
+   resend webhooks.
+4. In one DB transaction, the `TopUp` becomes `paid` and the Credit is written.
+
+No person is needed on that path. Admins handle the exceptions: approving manual bank
+transfers, reconciling credits against the gateway's daily settlement report, and reversing a
+mistake with a new row. The ledger would also become double-entry: a Credit would be a
+Transfer out of a system settlement wallet, which may go negative, so the balances of all
+wallets always sum to zero. A regulated e-money product would also check balance limits
+before crediting, and those limits depend on whether the user has passed KYC.
+
 ## Endpoints
 
 All endpoints except `POST /sessions` require `Authorization: Bearer <token>`.
