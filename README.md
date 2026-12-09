@@ -136,3 +136,15 @@ plain `ruby` process to keep it that way. The API key comes from `RAPIDAPI_KEY`.
 has renamed its endpoints over time, so the paths are configurable. The defaults are
 `/equities-enhanced?Symbols=` for price and prices, and `/equities` for price_all. See
 `lib/latest_stock_price/README.md`.
+
+**Upstream status (checked 9 Dec 2026).** No Latest Stock Price upstream currently answers:
+
+| Listing | Result |
+|---|---|
+| `suneetk92/latest-stock-price` (the one the task links) | Every path returns 404 `{"message":"API doesn't exists"}`: the listing has been removed |
+| `prema123/latest-stock-price8` (the only replacement found) | Has only `price_all`. With a subscribed key, its own RapidAPI playground returns 401 `{"message":"Invalid API key"}`, and so does a direct call with the same headers |
+
+The library is therefore tested against stubbed HTTP (`spec/lib/latest_stock_price/client_spec.rb`).
+Against the live upstream, all three endpoints answer 502 "Stock price service is unavailable",
+which is the designed behaviour for a dead upstream. The host and paths are configuration, so
+a working upstream can be pointed to without changing the gem.
